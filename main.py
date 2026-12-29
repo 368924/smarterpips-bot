@@ -43,15 +43,17 @@ def analyze():
     losses = [max(closes[i-1] - closes[i], 0) for i in range(-14, 0)]
     rsi = 100 - 100 / (1 + (sum(gains) / 14) / ((sum(losses) / 14) or 0.0001))
     atr = sum(highs[i] - lows[i] for i in range(-14, 0)) / 14
+    bias = "🟢 BUY bias" if e9 > e21 else "🔴 SELL bias"
     side = None
     if e9 > e21 and 50 < rsi < 70: side = "BUY"
     if e9 < e21 and 30 < rsi < 50: side = "SELL"
     if not side:
-        return values[-1]["datetime"], None, f"📊 XAUUSD Analysis\nPrice: {price:.2f}\nEMA9: {e9:.2f} | EMA21: {e21:.2f}\nRSI: {rsi:.1f}\n\n⏸ No clear signal. Wait."
+        reason = "RSI too low, wait for bounce" if rsi <= 30 else "RSI too high, wait for pullback" if rsi >= 70 else "RSI not confirming trend yet"
+        return values[-1]["datetime"], None, f"📊 XAUUSD Analysis\nPrice: {price:.2f}\nBias: {bias}\nEMA9: {e9:.2f} | EMA21: {e21:.2f}\nRSI: {rsi:.1f}\n\n⏸ Action: WAIT\n{reason}"
     sl = price - atr * 1.5 if side == "BUY" else price + atr * 1.5
     tp = price + atr * 3 if side == "BUY" else price - atr * 3
     icon = "🟢" if side == "BUY" else "🔴"
-    text = f"{icon} {side} XAUUSD\n\nEntry: {price:.2f}\nSL: {sl:.2f}\nTP: {tp:.2f}\n\nRSI: {rsi:.1f} | 15m EMA Trend\n⚠️ Risk 1-2% only"
+    text = f"{icon} {side} XAUUSD\n\nEntry: {price:.2f}\nSL: {sl:.2f}\nTP: {tp:.2f}\n\nBias: {bias}\nRSI: {rsi:.1f} | 15m EMA Trend\n⚠️ Risk 1-2% only"
     return values[-1]["datetime"], text, text
 
 def auto_check():

@@ -2,42 +2,76 @@ import os, json, urllib.request
 from http.server import BaseHTTPRequestHandler, HTTPServer
 
 TOKEN = os.environ["BOT_TOKEN"]
+ADMIN_ID = os.environ.get("ADMIN_ID", "")
 API = f"https://api.telegram.org/bot{TOKEN}"
 
-def send(chat_id, text):
-    data = json.dumps({"chat_id": chat_id, "text": text}).encode()
-    req = urllib.request.Request(API + "/sendMessage", data=data, headers={"Content-Type": "application/json"})
-    urllib.request.urlopen(req)
+signals = ["🟢 BUY XAUUSD\nEntry: 2650\nSL: 2640\nTP: 2670\n\n⚠️ Example only. Manage risk."]
+
+def call(method, payload):
+    data = json.dumps(payload).encode()
+    req = urllib.request.Request(API + "/" + method, data=data, headers={"Content-Type": "application/json"})
+    try:
+        urllib.request.urlopen(req)
+    except Exception as e:
+        print(e)
+
+def send(chat_id, text, buttons=False):
+    p = {"chat_id": chat_id, "text": text}
+    if buttons:
+        p["reply_markup"] = {"inline_keyboard": [
+            [{"text": "📈 Signals", "callback_data": "signals"}],
+            [{"text": "❓ Help", "callback_data": "help"}]
+        ]}
+    call("sendMessage", p)
+
+def show_signals(chat_id):
+    send(chat_id, "📈 Today's Signals:\n\n" + "\n\n---\n\n".join(signals))
 
 class Handler(BaseHTTPRequestHandler):
     def do_GET(self):
-        self.send_response(200); self.end_headers(); self.wfile.write(b"Bot is alive")
+        self.send_response(200); self.end_headers(); self.wfile.write(b"Bot is live")
     def do_POST(self):
         length = int(self.headers.get("Content-Length", 0))
-        update = json.loads(self.rfile.read(length) or b"{}")
+        body = self.rfile.read(length)
+        self.send_response(200); self.end_headers()
+        try:
+            update = json.loads(body)
+        except:
+            return
+        if "callback_query" in update:
+            cq = update["callback_query"]
+            chat_id = cq["message"]["chat"]["id"]
+            call("answerCallbackQuery", {"callback_query_id": cq["id"]})
+            if cq["data"] == "signals":
+                show_signals(chat_id)
+            elif cq["data"] == "help":
+                send(chat_id, "Commands:\n/start\n/signals\n/help")
+            return
         msg = update.get("message", {})
-        chat_id = msg.get("chat", {}).get("id")
         text = msg.get("text", "")
-        if chat_id:
-            if text.startswith("/start"):
-                send(chat_id, "Welcome to SmarterPips AI!\n\nUse /signals to see today's signals.")
-            elif text.startswith("/signals"):
-                send(chat_id, "No signal yet. Please check the channel later.")
-            elif text.startswith("/risk"):
-                send(chat_id, "Risk rule: Never risk more than 1-2% per trade.")
-            elif text.startswith("/results"):
-                send(chat_id, "Results will be posted in the channel.")
-            elif text.startswith("/premium"):
-                send(chat_id, "Premium info coming soon. Contact admin.")
-            elif text.startswith("/help"):
-                send(chat_id, "Commands:\n/start\n/signals\n/risk\n/results\n/premium\n/help")
-        self.send_response(200); self.end_headers(); self.wfile.write(b"ok")
+        chat_id = msg.get("chat", {}).get("id")
+        user_id = str(msg.get("from", {}).get("id", ""))
+        if not chat_id:
+            return
+        if text.startswith("/start"):
+            send(chat_id, "Welcome to SmarterPips AI! 👇", buttons=True)
+        elif text.startswith("/signals"):
+            show_signals(chat_id)
+        elif text.startswith("/help"):
+            send(chat_id, "Commands:\n/start\n/signals\n/help")
+        elif text.startswith("/id"):
+            send(chat_id, f"Your ID: {user_id}")
+        elif text.startswith("/post "):
+            if user_id != ADMIN_ID:
+                send(chat_id, "⛔ Only admin can post.")
+            else:
+                signals.insert(0, text[6:].strip())
+                send(chat_id, "✅ Signal posted!")
+        elif text.startswith("/clear"):
+            if user_id == ADMIN_ID:
+                signals.clear()
+                signals.append("No signal yet. Please check the channel later.")
+                send(chat_id, "✅ Cleared.")
 
-if __name__ == "__main__":
-    url = os.environ.get("RENDER_EXTERNAL_URL")
-    if url:
-        data = json.dumps({"url": url}).encode()
-        req = urllib.request.Request(API + "/setWebhook", data=data, headers={"Content-Type": "application/json"})
-        print(urllib.request.urlopen(req).read())
-    port = int(os.environ.get("PORT", 10000))
-    HTTPServer(("0.0.0.0", port), Handler).serve_forever()
+port = int(os.environ.get("PORT", 10000))
+HTTPServer(("0.0.0.0", port), Handler).serve_forever()
